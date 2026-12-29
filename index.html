@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- No page address is sent to other sites (Open Food Facts, stores, the click counter). -->
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0f4c5c">
+  <meta name="description" content="Scan a food barcode and see whether it lists any allergen you picked. Always check the label.">
+  <title>Allergen Scanner</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Allergen Scan">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 class="brand">Allergen Scanner</h1>
+    <button type="button" class="topbar-btn" id="btn-top-allergens" hidden>My allergens</button>
+  </header>
+
+  <div id="offline-banner" class="offline-banner" role="status" hidden>
+    <span aria-hidden="true">📡</span> You're offline. Products can't be looked up until you reconnect.
+  </div>
+
+  <main id="main" tabindex="-1">
+    <!-- First-run disclaimer -->
+    <section id="view-disclaimer" class="view" hidden aria-labelledby="h-disclaimer">
+      <h2 id="h-disclaimer">Before you start</h2>
+      <div class="disclaimer-text" data-disclaimer></div>
+      <button type="button" class="btn btn-primary btn-big" id="btn-accept">I understand</button>
+    </section>
+
+    <!-- Allergen picker -->
+    <section id="view-setup" class="view" hidden aria-labelledby="h-setup">
+      <h2 id="h-setup">Your allergens</h2>
+      <p class="lead">Pick everything you need to avoid. You can change this any time.</p>
+      <form id="form-setup" novalidate>
+        <fieldset class="choices">
+          <legend class="visually-hidden">Allergens</legend>
+          <label class="choice choice-shortcut">
+            <input type="checkbox" id="chk-allnuts">
+            <span class="choice-label">All nuts <small>Turns on peanuts and tree nuts</small></span>
+          </label>
+          <div id="allergen-choices"></div>
+        </fieldset>
+
+        <h3>Add your own</h3>
+        <p class="note">Type any ingredient, plus other names for it if you know them. Custom ingredients are only matched against the ingredient list text, so this is <strong>less reliable</strong> than the allergens above.</p>
+        <div class="custom-add">
+          <label for="custom-name">Ingredient</label>
+          <input id="custom-name" type="text" autocomplete="off" autocapitalize="none" maxlength="60" placeholder="e.g. corn">
+          <label for="custom-aliases">Other names (optional, separate with commas)</label>
+          <input id="custom-aliases" type="text" autocomplete="off" autocapitalize="none" maxlength="300" placeholder="e.g. maize, cornstarch">
+          <button type="button" class="btn btn-secondary" id="btn-add-custom">Add ingredient</button>
+          <p class="field-error" id="custom-error" role="alert" hidden></p>
+        </div>
+        <ul id="custom-list" class="custom-list"></ul>
+
+        <p class="field-error" id="setup-error" role="alert" hidden>Pick at least one allergen or add your own ingredient before scanning.</p>
+        <button type="submit" class="btn btn-primary btn-big">Save my allergens</button>
+        <button type="button" class="btn btn-link" id="btn-setup-cancel" hidden>Cancel</button>
+      </form>
+    </section>
+
+    <!-- Home -->
+    <section id="view-home" class="view" hidden aria-labelledby="h-home">
+      <h2 id="h-home" class="visually-hidden">Scan a product</h2>
+      <div class="checking">
+        <p class="checking-label">Checking for:</p>
+        <p class="checking-list" id="checking-list"></p>
+        <button type="button" class="btn btn-link" id="btn-edit-allergens">Change my allergens</button>
+      </div>
+      <button type="button" class="btn btn-primary btn-huge" id="btn-scan">
+        <span aria-hidden="true" class="btn-icon">📷</span> Scan a barcode
+      </button>
+      <form id="form-manual" class="manual" novalidate>
+        <label for="manual-code">Or type the barcode number</label>
+        <div class="manual-row">
+          <input id="manual-code" type="text" inputmode="numeric" autocomplete="off" pattern="[0-9 \-]*" maxlength="20" placeholder="e.g. 016000275287">
+          <button type="submit" class="btn btn-secondary">Look up</button>
+        </div>
+        <p class="field-error" id="manual-error" role="alert" hidden></p>
+      </form>
+      <p class="short-disclaimer">Always check the label. Not medical advice or a guarantee.</p>
+    </section>
+
+    <!-- Camera -->
+    <section id="view-scan" class="view" hidden aria-labelledby="h-scan">
+      <h2 id="h-scan">Point at the barcode</h2>
+      <div class="camera">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="camera-guide" aria-hidden="true"></div>
+      </div>
+      <p class="scan-status" id="scan-status" role="status">Starting camera…</p>
+      <div class="camera-error" id="camera-error" role="alert" hidden></div>
+      <button type="button" class="btn btn-secondary btn-big" id="btn-scan-type">Type the number instead</button>
+      <button type="button" class="btn btn-link" id="btn-scan-cancel">Cancel</button>
+    </section>
+
+    <!-- Loading -->
+    <section id="view-loading" class="view" hidden aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <p class="loading-text" id="loading-text">Looking up product…</p>
+    </section>
+
+    <!-- Result (built by app.js) -->
+    <section id="view-result" class="view" hidden aria-labelledby="h-result">
+      <h2 id="h-result" class="visually-hidden">Result</h2>
+      <div id="result"></div>
+    </section>
+
+    <!-- API / network error: deliberately looks nothing like a result -->
+    <section id="view-error" class="view" hidden aria-labelledby="h-error">
+      <div class="error-box" role="alert">
+        <p class="error-icon" aria-hidden="true">⚠️</p>
+        <h2 id="h-error">Couldn't check this product</h2>
+        <p class="error-strong">This is an error, not a result. Nothing was checked.</p>
+        <p id="error-detail"></p>
+      </div>
+      <button type="button" class="btn btn-primary btn-big" id="btn-error-retry">Try again</button>
+      <button type="button" class="btn btn-secondary btn-big" id="btn-error-home">Back</button>
+      <p class="short-disclaimer">Always check the label. Not medical advice or a guarantee.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <nav aria-label="Information">
+      <button type="button" class="footer-link" data-open="dlg-privacy">Privacy</button>
+      <button type="button" class="footer-link" data-open="dlg-disclaimer">Disclaimer</button>
+      <button type="button" class="footer-link" data-open="dlg-about">About the data</button>
+    </nav>
+    <p class="attribution">Product data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener noreferrer">Open Food Facts</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">Open Database License</a>.</p>
+  </footer>
+
+  <dialog id="dlg-disclaimer" aria-labelledby="dlg-disclaimer-h">
+    <h2 id="dlg-disclaimer-h">Disclaimer</h2>
+    <div class="disclaimer-text" data-disclaimer></div>
+    <form method="dialog"><button class="btn btn-primary">Close</button></form>
+  </dialog>
+
+  <dialog id="dlg-privacy" aria-labelledby="dlg-privacy-h">
+    <h2 id="dlg-privacy-h">Privacy</h2>
+    <p>We count which store links get tapped so we know which stores people use. When you tap a store link, only the store's name is sent to our counter, GoatCounter. Like any web request, it also receives your IP address and browser details. GoatCounter uses them to estimate your country and browser type, and says it does not store your IP address.</p>
+    <p>We don't collect your name or your allergens. Your allergen list stays on your device. This app does not use cookies.</p>
+    <p>Barcodes you scan are sent to Open Food Facts to look up the product. To find alternatives, the product's category is also sent. Open Food Facts receives your IP address and browser details with these requests, and product photos load from its servers.</p>
+    <p>On phones without a built-in barcode reader, such as iPhones, the barcode-reading code is downloaded from jsDelivr, a public code host, which also receives your IP address.</p>
+    <p>This site is hosted on GitHub Pages, which may log visitors' IP addresses for security.</p>
+    <p>Store links open sites with their own privacy policies.</p>
+    <form method="dialog"><button class="btn btn-primary">Close</button></form>
+  </dialog>
+
+  <dialog id="dlg-about" aria-labelledby="dlg-about-h">
+    <h2 id="dlg-about-h">About the data</h2>
+    <p>Product information comes from <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener noreferrer">Open Food Facts</a>, a free database written by volunteers. The database is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">Open Database License</a>, and product photos under <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">Creative Commons BY-SA</a>.</p>
+    <p>The app checks three things for each allergen you picked: the product's declared allergens, its "traces" (may contain) list, and the ingredient text, including synonyms such as whey and casein for milk.</p>
+    <p>Open Food Facts groups wheat under gluten, so the app tells wheat apart using the ingredient text. When it can't tell, it warns you.</p>
+    <p>In the US, "may contain" warnings are voluntary, so cross-contamination may not be reported at all.</p>
+    <form method="dialog"><button class="btn btn-primary">Close</button></form>
+  </dialog>
+
+  <template id="tpl-disclaimer">
+    <p>This app is an informational aid only. It is not medical advice and does not guarantee that any product is free of an allergen. Product data is crowd-sourced and may be wrong, incomplete or outdated, and recipes can change. Cross-contamination may not be listed. Always read the label on the package before eating, and contact the manufacturer if you are unsure. Follow your doctor's advice about your allergies. If you think you are having a serious allergic reaction, use your prescribed emergency medicine and call emergency services right away. Use this app at your own risk.</p>
+  </template>
+
+  <script type="module" src="js/app.js"></script>
+  <noscript><p class="noscript">This app needs JavaScript turned on.</p></noscript>
+</body>
+</html>
